@@ -737,7 +737,7 @@ function Parser:parseTable()
             }, name, value)
         else
             if lookahead and lookahead.kind == "(" then
-                -- PUC Lua 5.1's field lookahead advances the line used for this call.
+                -- Lua 5.1's field lookahead allows only this '(' to start on a later line.
                 lookahead.allowNewlineBeforeCall = true
             end
             local value = self:parseExpression()
@@ -2066,7 +2066,10 @@ end
 
 local function callMethod(node, frame, holder)
     -- Look up the method before handing its receiver to the call's temporary arguments.
-    return holder.target[node.method](takeCallTarget(holder), unpackPacked(evalExpressionList(node.arguments, frame)))
+    return holder.target[node.method](
+        takeCallTarget(holder),
+        unpackPacked(evalExpressionList(node.arguments, frame))
+    )
 end
 
 local function evalTable(node, frame)
@@ -2226,7 +2229,9 @@ evalOperand = function(node, frame)
                 if kind == "MethodCall" then
                     value = callMethod(node, frame, pending)
                 else
-                    value = takeCallTarget(pending)(unpackPacked(evalExpressionList(node.arguments, frame)))
+                    value = takeCallTarget(pending)(
+                        unpackPacked(evalExpressionList(node.arguments, frame))
+                    )
                 end
             else
                 value, cell = evalNode(node, frame, value, cell)
@@ -2257,7 +2262,11 @@ evalMany = function(node, frame)
         }))
     end
 
-    return packed(evalExpression(node.callee, frame)(unpackPacked(evalExpressionList(node.arguments, frame))))
+    return packed(
+        evalExpression(node.callee, frame)(
+            unpackPacked(evalExpressionList(node.arguments, frame))
+        )
+    )
 end
 
 -- With a local i, t[i], i = f(), 3 fixes the first target's index before f() runs.
