@@ -126,6 +126,8 @@ table 按源码字段顺序求值并立即写入。例如 `{ 10, [1] = 20 }` 的
 
 在仓库根目录运行 `lua benchmarks/run.lua` 比较原生 Lua 与 Rima 的执行耗时。负载源码放在 `benchmarks/programs/`，由基准入口顶部的清单登记。
 
+要沿着 counter 示例了解实现，可阅读[源码阅读指南](docs/architecture_zh.md)。
+
 ## 许可证
 
 Copyright (C) 2026 Ex
