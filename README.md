@@ -126,8 +126,6 @@ The suite runs scripts in `tests/programs/` in both native Lua and Rima and comp
 
 From the repository root, run `lua benchmarks/run.lua` to compare execution times for native Lua and Rima. Benchmark workloads live in `benchmarks/programs/` and are registered in the list at the top of `benchmarks/run.lua`.
 
-For a walkthrough of the implementation using the counter example, see the [source reading guide](docs/architecture.md).
-
 ## License
 
 Copyright (C) 2026 Ex
