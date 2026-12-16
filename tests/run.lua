@@ -11,6 +11,7 @@ local PROGRAMS = {
 }
 
 local REGRESSIONS = {
+    "tests/regressions/api_arguments.lua",
     "tests/regressions/ast_reuse.lua",
     "tests/regressions/environment.lua",
     "tests/regressions/parse_location.lua",
