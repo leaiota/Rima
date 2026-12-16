@@ -1854,7 +1854,7 @@ local function annotateLua51Semantics(ast)
 
                 if operator == "and" or operator == "or" then
                     local known, value = truth(left)
-                    local branch = not (known and value ~= (operator == "or"))
+                    local branch = not known or value == (operator == "or")
 
                     if branch and left.kind ~= "local" and left.kind ~= "runtime" then
                         recordNumericValue(left)
