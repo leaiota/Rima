@@ -567,6 +567,8 @@ end
 -- Parser
 --============================================================
 
+-- Entries are { leftPriority, rightPriority }. A lower right priority lets the
+-- same operator bind inside its right operand, giving right associativity.
 local BINARY_PRIORITY = {
     ["or"] = { 1, 1 },
     ["and"] = { 2, 2 },
@@ -961,12 +963,14 @@ function Parser:parseSubexpression(limit)
         token = self:current()
 
         local priority = BINARY_PRIORITY[token.kind]
-        if not priority or priority[1] <= limit then
+        local leftPriority = priority and priority[1]
+        if not leftPriority or leftPriority <= limit then
             break
         end
 
+        local rightPriority = priority[2]
         self:advance()
-        local right = self:parseSubexpression(priority[2])
+        local right = self:parseSubexpression(rightPriority)
 
         expression = finishNode({
             kind = "Binary",
