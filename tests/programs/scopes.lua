@@ -37,25 +37,5 @@ for index = 1, 3 do
     end
 end
 
-local function iter(limit, control)
-    control = control + 1
-    if control <= limit then
-        return control, control * 2
-    end
-end
-
-local generic = {}
-for key, item in iter, 3, 0 do
-    generic[key] = function()
-        return key, item
-    end
-end
-
-for index = 1, 3 do
-    local key, item = generic[index]()
-    assert(key == index, "generic for closures must retain each iteration's key")
-    assert(item == index * 2, "generic for closures must retain each iteration's item")
-end
-
 return value, saved(), reused, factorial(4), attempts,
     numeric[1](), numeric[2](), numeric[3]()

@@ -30,10 +30,7 @@ return function(Rima)
     local callback = Rima.run(
         "return function() hostFail() end", "@host-errors", { hostFail = hostFail }
     )
-    local function invokeCallback(callback)
-        return callback()
-    end
-    checkError("returned script callback", failure, invokeCallback, callback)
+    checkError("returned script callback", failure, callback)
 
     checkError(
         "environment read", failure, Rima.run,
