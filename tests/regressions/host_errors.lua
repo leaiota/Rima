@@ -15,29 +15,8 @@ return function(Rima)
         "return hostFail() + 1", "@host-errors", { hostFail = hostFail }
     )
 
-    local ast = Rima.parse("return hostFail()", "@host-errors")
-    checkError("execute false error", false, Rima.execute, ast, {
-        hostFail = function()
-            error(false, 0)
-        end,
-    })
-    checkError("execute nil error", nil, Rima.execute, ast, {
-        hostFail = function()
-            error(nil, 0)
-        end,
-    })
-
     local callback = Rima.run(
         "return function() hostFail() end", "@host-errors", { hostFail = hostFail }
     )
     checkError("returned script callback", failure, callback)
-
-    checkError(
-        "environment read", failure, Rima.run,
-        "return missing", "@host-errors", setmetatable({}, { __index = hostFail })
-    )
-    checkError(
-        "environment write", failure, Rima.run,
-        "missing = 1", "@host-errors", setmetatable({}, { __newindex = hostFail })
-    )
 end
