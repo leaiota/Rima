@@ -7,6 +7,8 @@ local PROGRAMS = {
     "tests/programs/coroutines.lua",
     "tests/programs/metatables.lua",
     "tests/programs/multiple_returns.lua",
+    "tests/programs/scopes.lua",
+    "tests/programs/short_circuit.lua",
     "tests/programs/tables.lua",
 }
 
