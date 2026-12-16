@@ -1721,18 +1721,18 @@ local function annotateLua51Semantics(ast)
         return value == value, value
     end
 
-    local function numeral(value)
-        return value.kind == "number" and not value.onTrue and not value.onFalse
+    local function numeral(descriptor)
+        return descriptor.kind == "number" and not descriptor.onTrue and not descriptor.onFalse
     end
 
-    local function truth(value)
-        if value.kind == "number" or value.kind == "string" then
+    local function truth(descriptor)
+        if descriptor.kind == "number" or descriptor.kind == "string" then
             return true, true
 
-        elseif value.kind == "boolean" then
-            return true, value.value
+        elseif descriptor.kind == "boolean" then
+            return true, descriptor.value
 
-        elseif value.kind == "nil" then
+        elseif descriptor.kind == "nil" then
             return true, false
         end
 
@@ -1745,9 +1745,9 @@ local function annotateLua51Semantics(ast)
         local firstZero
         local expression, block
 
-        local function recordNumericValue(value)
-            if value.kind == "number" then
-                local number = value.value
+        local function recordNumericValue(descriptor)
+            if descriptor.kind == "number" then
+                local number = descriptor.value
 
                 if number == 0 then
                     if firstZero == nil then
@@ -1757,23 +1757,23 @@ local function annotateLua51Semantics(ast)
                     number = firstZero
                 end
 
-                value.origin.numericValue = number
+                descriptor.origin.numericValue = number
             end
         end
 
-        local function materialize(value)
-            recordNumericValue(value)
-            value.onTrue, value.onFalse = nil, nil
+        local function materialize(descriptor)
+            recordNumericValue(descriptor)
+            descriptor.onTrue, descriptor.onFalse = nil, nil
         end
 
-        local function operand(value)
+        local function operand(descriptor)
             if not (
-                (value.kind == "local" or value.kind == "runtime")
-                and not value.onTrue
-                and not value.onFalse
+                (descriptor.kind == "local" or descriptor.kind == "runtime")
+                and not descriptor.onTrue
+                and not descriptor.onFalse
             ) then
-                materialize(value)
-                value.kind = "runtime"
+                materialize(descriptor)
+                descriptor.kind = "runtime"
             end
         end
 
@@ -1936,11 +1936,11 @@ local function annotateLua51Semantics(ast)
         end
 
         local function condition(node)
-            local value = expression(node)
-            local known = truth(value)
+            local descriptor = expression(node)
+            local known = truth(descriptor)
 
             if not known then
-                materialize(value)
+                materialize(descriptor)
             end
         end
 
