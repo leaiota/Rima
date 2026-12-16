@@ -20,6 +20,8 @@ local MAX_ACTIVE_LOCALS = 200           -- PUC Lua 5.1 LUAI_MAXVARS.
 local MAX_UPVALUES = 60                 -- PUC Lua 5.1 LUAI_MAXUPVALUES.
 local MAX_SYNTAX_DEPTH = 200            -- PUC Lua 5.1 LUAI_MAXCCALLS.
 local INITIAL_SYNTAX_DEPTH = 2          -- PUC protected-parser call baseline.
+-- Match Lua 5.1's active-local count; these slots hold no interpreter loop state.
+local FOR_CONTROL_LOCALS = 3
 
 local function failAt(chunkName, line, column, message, level)
     error(string.format("%s:%d:%d: %s", chunkName, line, column, message), (level or 1) + 1)
@@ -1362,6 +1364,7 @@ end
 -- Resolver
 --============================================================
 
+-- Local slots and upvalue indices start at 0; upvalue descriptor arrays start at 1.
 local Resolver = {}
 Resolver.__index = Resolver
 
@@ -1383,13 +1386,13 @@ function Resolver:newFunctionContext(node, parent)
         loopDepth = 0,
         upvalues = {},
         upvalueMap = {},
-        nextSlot = 0,
+        nextLocalSlot = 0,
     }
 end
 
 function Resolver:enterScope(context)
     local scope = {
-        baseSlot = context.nextSlot,
+        baseSlot = context.nextLocalSlot,
         locals = {},
     }
     context.scopes[#context.scopes + 1] = scope
@@ -1399,30 +1402,30 @@ function Resolver:leaveScope(context, block)
     local scope = context.scopes[#context.scopes]
     context.scopes[#context.scopes] = nil
     block.firstSlot = scope.baseSlot
-    block.limitSlot = context.nextSlot
-    context.nextSlot = scope.baseSlot
+    block.limitSlot = context.nextLocalSlot
+    context.nextLocalSlot = scope.baseSlot
 end
 
 function Resolver:declareLocal(context, declaration)
-    if context.nextSlot >= MAX_ACTIVE_LOCALS then
+    if context.nextLocalSlot >= MAX_ACTIVE_LOCALS then
         self:errorAt(declaration, "too many active local variables")
     end
 
     local scope = context.scopes[#context.scopes]
     local binding = {
         kind = "local",
-        slot = context.nextSlot,
+        slot = context.nextLocalSlot,
     }
-    context.nextSlot = context.nextSlot + 1
+    context.nextLocalSlot = context.nextLocalSlot + 1
     scope.locals[declaration.name] = binding
     declaration.binding = binding
 end
 
 function Resolver:reserveHiddenLocals(context, node, count)
-    if context.nextSlot + count > MAX_ACTIVE_LOCALS then
+    if context.nextLocalSlot + count > MAX_ACTIVE_LOCALS then
         self:errorAt(node, "too many active local variables")
     end
-    context.nextSlot = context.nextSlot + count
+    context.nextLocalSlot = context.nextLocalSlot + count
 end
 
 function Resolver:findLocal(context, name)
@@ -1630,7 +1633,7 @@ function Resolver:resolveStatement(context, node)
 
         self:enterScope(context)
 
-        self:reserveHiddenLocals(context, node, 3)
+        self:reserveHiddenLocals(context, node, FOR_CONTROL_LOCALS)
         self:declareLocal(context, node.variable)
         context.loopDepth = context.loopDepth + 1
 
@@ -1646,7 +1649,7 @@ function Resolver:resolveStatement(context, node)
 
         self:enterScope(context)
 
-        self:reserveHiddenLocals(context, node, 3)
+        self:reserveHiddenLocals(context, node, FOR_CONTROL_LOCALS)
         for index = 1, #node.variables do
             self:declareLocal(context, node.variables[index])
         end
@@ -2321,6 +2324,7 @@ local function assign(node, frame)
     end
 end
 
+-- Reusing a slot creates a new cell for each declaration; closures keep their captured cells.
 local function declare(variables, values, frame)
     for index = 1, #variables do
         frame.locals[variables[index].binding.slot] = {
