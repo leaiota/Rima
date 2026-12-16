@@ -12,10 +12,12 @@ local PROGRAMS = {
 
 local REGRESSIONS = {
     "tests/regressions/ast_reuse.lua",
+    "tests/regressions/environment.lua",
     "tests/regressions/parse_location.lua",
     "tests/regressions/table_field_call_newline.lua",
     "tests/regressions/assignment_order.lua",
     "tests/regressions/host_values.lua",
+    "tests/regressions/host_errors.lua",
     "tests/regressions/active_function_lifetime.lua",
     "tests/regressions/unused_call_arguments.lua",
     "tests/regressions/method_receiver_lifetime.lua",
