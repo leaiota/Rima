@@ -1431,8 +1431,8 @@ function Resolver:findLocal(context, name)
     return nil
 end
 
-function Resolver:addUpvalue(context, kind, index)
-    local key = kind .. ":" .. tostring(index)
+function Resolver:addUpvalue(context, sourceKind, sourceIndex)
+    local key = sourceKind .. ":" .. tostring(sourceIndex)
     local existing = context.upvalueMap[key]
 
     if existing ~= nil then
@@ -1445,8 +1445,8 @@ function Resolver:addUpvalue(context, kind, index)
 
     local upvalueIndex = #context.upvalues
     context.upvalues[#context.upvalues + 1] = {
-        kind = kind,
-        index = index,
+        kind = sourceKind,
+        index = sourceIndex,
     }
     context.upvalueMap[key] = upvalueIndex
 
@@ -2027,15 +2027,17 @@ local function isMultiResult(node)
     return node.kind == "Call" or node.kind == "MethodCall" or node.kind == "Vararg"
 end
 
-local function evalExpressionList(nodes, frame, resultLimit)
+-- The target count limits only trailing multi-result expansion; explicit results
+-- stay alive through assignment, even when they have no corresponding target.
+local function evalExpressionList(nodes, frame, targetCount)
     local values = { n = 0 }
     for index = 1, #nodes do
         local node = nodes[index]
         if index == #nodes and isMultiResult(node) then
             local last = evalMany(node, frame)
             local count = last.n
-            if resultLimit then
-                count = math.max(0, math.min(count, resultLimit - values.n))
+            if targetCount then
+                count = math.max(0, math.min(count, targetCount - values.n))
             end
             for offset = 1, count do
                 values[values.n + offset] = last[offset]
