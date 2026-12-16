@@ -1738,7 +1738,7 @@ local function annotateLua51Semantics(ast)
         local firstZero
         local expression, block
 
-        local function materializeRaw(value)
+        local function recordNumericValue(value)
             if value.kind == "number" then
                 local number = value.value
 
@@ -1755,7 +1755,7 @@ local function annotateLua51Semantics(ast)
         end
 
         local function materialize(value)
-            materializeRaw(value)
+            recordNumericValue(value)
             value.onTrue, value.onFalse = nil, nil
         end
 
@@ -1827,7 +1827,7 @@ local function annotateLua51Semantics(ast)
                             value = not value,
                         }
                     else
-                        materializeRaw(left)
+                        recordNumericValue(left)
                     end
 
                     result.onTrue, result.onFalse = left.onFalse, left.onTrue
@@ -1850,7 +1850,7 @@ local function annotateLua51Semantics(ast)
                     local branch = not (known and value ~= (operator == "or"))
 
                     if branch and left.kind ~= "local" and left.kind ~= "runtime" then
-                        materializeRaw(left)
+                        recordNumericValue(left)
                     end
 
                     result = expression(node.right)
@@ -1860,7 +1860,7 @@ local function annotateLua51Semantics(ast)
                         result.onTrue = result.onTrue or left.onTrue or branch
                     end
 
-                    node.liveResult = result.kind == "local" and not result.onTrue and not result.onFalse
+                    node.preserveLocalCell = result.kind == "local" and not result.onTrue and not result.onFalse
 
                 elseif operator == ".." then
                     materialize(left)
@@ -2152,7 +2152,7 @@ local function evalNode(node, frame, prefix, prefixCell)
             end
 
             local value, cell = evalOperand(node.right, frame)
-            if node.liveResult then
+            if node.preserveLocalCell then
                 return value, cell
             end
 
