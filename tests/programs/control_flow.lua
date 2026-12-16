@@ -22,8 +22,18 @@ local function iter(limit, control)
 end
 
 local generic = 0
+local captures = {}
 for key, value in iter, 3, 0 do
     generic = generic + key + value
+    captures[key] = function()
+        return key, value
+    end
+end
+
+for index = 1, 3 do
+    local key, value = captures[index]()
+    assert(key == index, "generic for closures must retain each iteration's key")
+    assert(value == index * 2, "generic for closures must retain each iteration's value")
 end
 
 return total, generic

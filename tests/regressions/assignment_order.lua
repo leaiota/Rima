@@ -30,8 +30,5 @@ local proxy = setmetatable({}, {
 })
 proxy.left, proxy.right = 1, 2
 assert(writes == "rightleft", "writes are performed right to left")
-
-return values[1], values[2], index, writes
-
 ]], "tests/regressions/assignment_order.lua")
 end

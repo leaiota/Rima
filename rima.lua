@@ -20,6 +20,8 @@ local MAX_ACTIVE_LOCALS = 200           -- PUC Lua 5.1 LUAI_MAXVARS.
 local MAX_UPVALUES = 60                 -- PUC Lua 5.1 LUAI_MAXUPVALUES.
 local MAX_SYNTAX_DEPTH = 200            -- PUC Lua 5.1 LUAI_MAXCCALLS.
 local INITIAL_SYNTAX_DEPTH = 2          -- PUC protected-parser call baseline.
+-- Match Lua 5.1's active-local count; these slots hold no interpreter loop state.
+local FOR_CONTROL_LOCALS = 3
 
 local function failAt(chunkName, line, column, message, level)
     error(string.format("%s:%d:%d: %s", chunkName, line, column, message), (level or 1) + 1)
@@ -567,6 +569,8 @@ end
 -- Parser
 --============================================================
 
+-- Entries are { leftPriority, rightPriority }. A lower right priority lets the
+-- same operator bind inside its right operand, giving right associativity.
 local BINARY_PRIORITY = {
     ["or"] = { 1, 1 },
     ["and"] = { 2, 2 },
@@ -733,7 +737,7 @@ function Parser:parseTable()
             }, name, value)
         else
             if lookahead and lookahead.kind == "(" then
-                -- PUC Lua 5.1's field lookahead advances the line used for this call.
+                -- Lua 5.1's field lookahead allows only this '(' to start on a later line.
                 lookahead.allowNewlineBeforeCall = true
             end
             local value = self:parseExpression()
@@ -961,12 +965,14 @@ function Parser:parseSubexpression(limit)
         token = self:current()
 
         local priority = BINARY_PRIORITY[token.kind]
-        if not priority or priority[1] <= limit then
+        local leftPriority = priority and priority[1]
+        if not leftPriority or leftPriority <= limit then
             break
         end
 
+        local rightPriority = priority[2]
         self:advance()
-        local right = self:parseSubexpression(priority[2])
+        local right = self:parseSubexpression(rightPriority)
 
         expression = finishNode({
             kind = "Binary",
@@ -1358,6 +1364,7 @@ end
 -- Resolver
 --============================================================
 
+-- Local slots and upvalue indices start at 0; upvalue descriptor arrays start at 1.
 local Resolver = {}
 Resolver.__index = Resolver
 
@@ -1379,13 +1386,13 @@ function Resolver:newFunctionContext(node, parent)
         loopDepth = 0,
         upvalues = {},
         upvalueMap = {},
-        nextSlot = 0,
+        nextLocalSlot = 0,
     }
 end
 
 function Resolver:enterScope(context)
     local scope = {
-        baseSlot = context.nextSlot,
+        baseSlot = context.nextLocalSlot,
         locals = {},
     }
     context.scopes[#context.scopes + 1] = scope
@@ -1395,30 +1402,30 @@ function Resolver:leaveScope(context, block)
     local scope = context.scopes[#context.scopes]
     context.scopes[#context.scopes] = nil
     block.firstSlot = scope.baseSlot
-    block.limitSlot = context.nextSlot
-    context.nextSlot = scope.baseSlot
+    block.limitSlot = context.nextLocalSlot
+    context.nextLocalSlot = scope.baseSlot
 end
 
 function Resolver:declareLocal(context, declaration)
-    if context.nextSlot >= MAX_ACTIVE_LOCALS then
+    if context.nextLocalSlot >= MAX_ACTIVE_LOCALS then
         self:errorAt(declaration, "too many active local variables")
     end
 
     local scope = context.scopes[#context.scopes]
     local binding = {
         kind = "local",
-        slot = context.nextSlot,
+        slot = context.nextLocalSlot,
     }
-    context.nextSlot = context.nextSlot + 1
+    context.nextLocalSlot = context.nextLocalSlot + 1
     scope.locals[declaration.name] = binding
     declaration.binding = binding
 end
 
 function Resolver:reserveHiddenLocals(context, node, count)
-    if context.nextSlot + count > MAX_ACTIVE_LOCALS then
+    if context.nextLocalSlot + count > MAX_ACTIVE_LOCALS then
         self:errorAt(node, "too many active local variables")
     end
-    context.nextSlot = context.nextSlot + count
+    context.nextLocalSlot = context.nextLocalSlot + count
 end
 
 function Resolver:findLocal(context, name)
@@ -1431,8 +1438,8 @@ function Resolver:findLocal(context, name)
     return nil
 end
 
-function Resolver:addUpvalue(context, kind, index)
-    local key = kind .. ":" .. tostring(index)
+function Resolver:addUpvalue(context, sourceKind, sourceIndex)
+    local key = sourceKind .. ":" .. tostring(sourceIndex)
     local existing = context.upvalueMap[key]
 
     if existing ~= nil then
@@ -1445,8 +1452,8 @@ function Resolver:addUpvalue(context, kind, index)
 
     local upvalueIndex = #context.upvalues
     context.upvalues[#context.upvalues + 1] = {
-        kind = kind,
-        index = index,
+        kind = sourceKind,
+        index = sourceIndex,
     }
     context.upvalueMap[key] = upvalueIndex
 
@@ -1626,7 +1633,7 @@ function Resolver:resolveStatement(context, node)
 
         self:enterScope(context)
 
-        self:reserveHiddenLocals(context, node, 3)
+        self:reserveHiddenLocals(context, node, FOR_CONTROL_LOCALS)
         self:declareLocal(context, node.variable)
         context.loopDepth = context.loopDepth + 1
 
@@ -1642,7 +1649,7 @@ function Resolver:resolveStatement(context, node)
 
         self:enterScope(context)
 
-        self:reserveHiddenLocals(context, node, 3)
+        self:reserveHiddenLocals(context, node, FOR_CONTROL_LOCALS)
         for index = 1, #node.variables do
             self:declareLocal(context, node.variables[index])
         end
@@ -1714,18 +1721,18 @@ local function annotateLua51Semantics(ast)
         return value == value, value
     end
 
-    local function numeral(value)
-        return value.kind == "number" and not value.onTrue and not value.onFalse
+    local function numeral(descriptor)
+        return descriptor.kind == "number" and not descriptor.onTrue and not descriptor.onFalse
     end
 
-    local function truth(value)
-        if value.kind == "number" or value.kind == "string" then
+    local function truth(descriptor)
+        if descriptor.kind == "number" or descriptor.kind == "string" then
             return true, true
 
-        elseif value.kind == "boolean" then
-            return true, value.value
+        elseif descriptor.kind == "boolean" then
+            return true, descriptor.value
 
-        elseif value.kind == "nil" then
+        elseif descriptor.kind == "nil" then
             return true, false
         end
 
@@ -1738,9 +1745,9 @@ local function annotateLua51Semantics(ast)
         local firstZero
         local expression, block
 
-        local function materializeRaw(value)
-            if value.kind == "number" then
-                local number = value.value
+        local function recordNumericValue(descriptor)
+            if descriptor.kind == "number" then
+                local number = descriptor.value
 
                 if number == 0 then
                     if firstZero == nil then
@@ -1750,23 +1757,23 @@ local function annotateLua51Semantics(ast)
                     number = firstZero
                 end
 
-                value.origin.numericValue = number
+                descriptor.origin.numericValue = number
             end
         end
 
-        local function materialize(value)
-            materializeRaw(value)
-            value.onTrue, value.onFalse = nil, nil
+        local function materialize(descriptor)
+            recordNumericValue(descriptor)
+            descriptor.onTrue, descriptor.onFalse = nil, nil
         end
 
-        local function operand(value)
+        local function operand(descriptor)
             if not (
-                (value.kind == "local" or value.kind == "runtime")
-                and not value.onTrue
-                and not value.onFalse
+                (descriptor.kind == "local" or descriptor.kind == "runtime")
+                and not descriptor.onTrue
+                and not descriptor.onFalse
             ) then
-                materialize(value)
-                value.kind = "runtime"
+                materialize(descriptor)
+                descriptor.kind = "runtime"
             end
         end
 
@@ -1827,7 +1834,7 @@ local function annotateLua51Semantics(ast)
                             value = not value,
                         }
                     else
-                        materializeRaw(left)
+                        recordNumericValue(left)
                     end
 
                     result.onTrue, result.onFalse = left.onFalse, left.onTrue
@@ -1847,10 +1854,10 @@ local function annotateLua51Semantics(ast)
 
                 if operator == "and" or operator == "or" then
                     local known, value = truth(left)
-                    local branch = not (known and value ~= (operator == "or"))
+                    local branch = not known or value == (operator == "or")
 
                     if branch and left.kind ~= "local" and left.kind ~= "runtime" then
-                        materializeRaw(left)
+                        recordNumericValue(left)
                     end
 
                     result = expression(node.right)
@@ -1860,7 +1867,7 @@ local function annotateLua51Semantics(ast)
                         result.onTrue = result.onTrue or left.onTrue or branch
                     end
 
-                    node.liveResult = result.kind == "local" and not result.onTrue and not result.onFalse
+                    node.preserveLocalCell = result.kind == "local" and not result.onTrue and not result.onFalse
 
                 elseif operator == ".." then
                     materialize(left)
@@ -1929,11 +1936,11 @@ local function annotateLua51Semantics(ast)
         end
 
         local function condition(node)
-            local value = expression(node)
-            local known = truth(value)
+            local descriptor = expression(node)
+            local known = truth(descriptor)
 
             if not known then
-                materialize(value)
+                materialize(descriptor)
             end
         end
 
@@ -2027,15 +2034,17 @@ local function isMultiResult(node)
     return node.kind == "Call" or node.kind == "MethodCall" or node.kind == "Vararg"
 end
 
-local function evalExpressionList(nodes, frame, resultLimit)
+-- The target count limits only trailing multi-result expansion; explicit results
+-- stay alive through assignment, even when they have no corresponding target.
+local function evalExpressionList(nodes, frame, targetCount)
     local values = { n = 0 }
     for index = 1, #nodes do
         local node = nodes[index]
         if index == #nodes and isMultiResult(node) then
             local last = evalMany(node, frame)
             local count = last.n
-            if resultLimit then
-                count = math.max(0, math.min(count, resultLimit - values.n))
+            if targetCount then
+                count = math.max(0, math.min(count, targetCount - values.n))
             end
             for offset = 1, count do
                 values[values.n + offset] = last[offset]
@@ -2057,7 +2066,10 @@ end
 
 local function callMethod(node, frame, holder)
     -- Look up the method before handing its receiver to the call's temporary arguments.
-    return holder.target[node.method](takeCallTarget(holder), unpackPacked(evalExpressionList(node.arguments, frame)))
+    return holder.target[node.method](
+        takeCallTarget(holder),
+        unpackPacked(evalExpressionList(node.arguments, frame))
+    )
 end
 
 local function evalTable(node, frame)
@@ -2086,7 +2098,7 @@ local function evalTable(node, frame)
     return object
 end
 
-local function evalNode(node, frame, prefix, prefixCell)
+local function evalNode(node, frame, childValue, childCell)
     local kind = node.kind
 
     if kind == "Literal" then
@@ -2122,10 +2134,10 @@ local function evalNode(node, frame, prefix, prefixCell)
         return evalTable(node, frame)
 
     elseif kind == "Paren" then
-        return prefix, prefixCell
+        return childValue, childCell
 
     elseif kind == "Unary" then
-        local value = readOperand(prefix, prefixCell)
+        local value = readOperand(childValue, childCell)
 
         if node.operator == "-" then
             return -value
@@ -2138,31 +2150,31 @@ local function evalNode(node, frame, prefix, prefixCell)
 
     elseif kind == "Index" then
         local key = evalExpression(node.key, frame)
-        return readOperand(prefix, prefixCell)[key]
+        return readOperand(childValue, childCell)[key]
 
     elseif kind == "Binary" then
         local operator = node.operator
 
         if operator == "and" or operator == "or" then
-            local left = readOperand(prefix, prefixCell)
+            local left = readOperand(childValue, childCell)
             if (operator == "and" and not left) or (operator == "or" and left) then
                 return left
             end
 
             local value, cell = evalOperand(node.right, frame)
-            if node.liveResult then
+            if node.preserveLocalCell then
                 return value, cell
             end
 
             return readOperand(value, cell)
 
         elseif operator == ".." then
-            local left = readOperand(prefix, prefixCell)
+            local left = readOperand(childValue, childCell)
             return binaryValue(operator, left, evalExpression(node.right, frame))
         end
 
         local right = evalExpression(node.right, frame)
-        return binaryValue(operator, readOperand(prefix, prefixCell), right)
+        return binaryValue(operator, readOperand(childValue, childCell), right)
     end
 end
 
@@ -2217,7 +2229,9 @@ evalOperand = function(node, frame)
                 if kind == "MethodCall" then
                     value = callMethod(node, frame, pending)
                 else
-                    value = takeCallTarget(pending)(unpackPacked(evalExpressionList(node.arguments, frame)))
+                    value = takeCallTarget(pending)(
+                        unpackPacked(evalExpressionList(node.arguments, frame))
+                    )
                 end
             else
                 value, cell = evalNode(node, frame, value, cell)
@@ -2248,7 +2262,11 @@ evalMany = function(node, frame)
         }))
     end
 
-    return packed(evalExpression(node.callee, frame)(unpackPacked(evalExpressionList(node.arguments, frame))))
+    return packed(
+        evalExpression(node.callee, frame)(
+            unpackPacked(evalExpressionList(node.arguments, frame))
+        )
+    )
 end
 
 -- With a local i, t[i], i = f(), 3 fixes the first target's index before f() runs.
@@ -2315,6 +2333,7 @@ local function assign(node, frame)
     end
 end
 
+-- Reusing a slot creates a new cell for each declaration; closures keep their captured cells.
 local function declare(variables, values, frame)
     for index = 1, #variables do
         frame.locals[variables[index].binding.slot] = {

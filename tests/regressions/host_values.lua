@@ -38,4 +38,5 @@ return function(Rima)
     )
 
     assert(calls == 1, "host callback ran " .. calls .. " times")
+    assert(select("#", Rima.run("")) == 0, "empty source must return zero values")
 end
