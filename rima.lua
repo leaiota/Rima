@@ -2095,7 +2095,7 @@ local function evalTable(node, frame)
     return object
 end
 
-local function evalNode(node, frame, prefix, prefixCell)
+local function evalNode(node, frame, childValue, childCell)
     local kind = node.kind
 
     if kind == "Literal" then
@@ -2131,10 +2131,10 @@ local function evalNode(node, frame, prefix, prefixCell)
         return evalTable(node, frame)
 
     elseif kind == "Paren" then
-        return prefix, prefixCell
+        return childValue, childCell
 
     elseif kind == "Unary" then
-        local value = readOperand(prefix, prefixCell)
+        local value = readOperand(childValue, childCell)
 
         if node.operator == "-" then
             return -value
@@ -2147,13 +2147,13 @@ local function evalNode(node, frame, prefix, prefixCell)
 
     elseif kind == "Index" then
         local key = evalExpression(node.key, frame)
-        return readOperand(prefix, prefixCell)[key]
+        return readOperand(childValue, childCell)[key]
 
     elseif kind == "Binary" then
         local operator = node.operator
 
         if operator == "and" or operator == "or" then
-            local left = readOperand(prefix, prefixCell)
+            local left = readOperand(childValue, childCell)
             if (operator == "and" and not left) or (operator == "or" and left) then
                 return left
             end
@@ -2166,12 +2166,12 @@ local function evalNode(node, frame, prefix, prefixCell)
             return readOperand(value, cell)
 
         elseif operator == ".." then
-            local left = readOperand(prefix, prefixCell)
+            local left = readOperand(childValue, childCell)
             return binaryValue(operator, left, evalExpression(node.right, frame))
         end
 
         local right = evalExpression(node.right, frame)
-        return binaryValue(operator, readOperand(prefix, prefixCell), right)
+        return binaryValue(operator, readOperand(childValue, childCell), right)
     end
 end
 
