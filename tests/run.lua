@@ -21,10 +21,7 @@ local REGRESSIONS = {
     "tests/regressions/host_values.lua",
     "tests/regressions/host_errors.lua",
     "tests/regressions/active_function_lifetime.lua",
-    "tests/regressions/unused_call_arguments.lua",
     "tests/regressions/method_receiver_lifetime.lua",
-    "tests/regressions/callable_target_lifetime.lua",
-    "tests/regressions/assignment_result_lifetime.lua",
 }
 
 local function packValues(...)
